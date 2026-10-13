@@ -17,7 +17,7 @@ const settings = {
   model: [],
 };
 const item = {
-  car: "ヤリス", available: true, startRegion: "関東", returnRegion: "東北",
+  car: "ヤリス", available: true, status: "受付中", startRegion: "関東", returnRegion: "東北",
   startDate: "2026-10-10", endDate: "2026-10-12", startStore: "出発店舗", returnStore: "返却店舗",
   condition: "禁煙", phone: "0120-123-456", sourceUrl: "https://example.com/",
 };
@@ -205,6 +205,32 @@ test("period-ended status still follows availability filtering when weekdays are
   assert.ok(app.nodes["vehicle-list"].textContent.includes("期間終了"));
   app.change("rentalDay", "日", true);
   assert.equal(app.nodes["vehicle-list"].children.length, 0);
+});
+
+test("source reception status takes priority over the availability flag in badges and filtering", async () => {
+  for (const [status, available, expected] of [
+    ["受付終了", true, false], ["期間終了", true, false],
+    ["受付終了", "true", false], ["期間終了", 1, false],
+    [undefined, true, false], [null, true, false], ["", true, false], ["不明", true, false],
+    ["受付中", true, true], ["受付中", "true", true], ["受付中", 1, true],
+    ["受付中", false, false], ["受付中", "false", false],
+  ]) {
+    const app = launch(new Map([[storageKey, JSON.stringify({
+      ...settings, availableOnly: false, departure: [], arrival: [], rentalDay: [],
+    })]]), "2026-10-06T00:00:00+09:00");
+    await app.respond([{
+      ...item, car: "クラウンクロスオーバー 宮城300わ6652", startRegion: "東北", returnRegion: "東北",
+      status, available, startDate: "2026-10-01", endDate: "2026-10-06",
+    }]);
+    const card = app.nodes["vehicle-list"].children[0];
+    assert.ok(card, `Missing card: ${status}/${available}`);
+    assert.equal(card.querySelectorAll("*").find(node => node.className === "status").textContent,
+      expected ? "● 利用可能" : "利用不可", `${status}/${available}`);
+    assert.equal(card.className.includes("unavailable"), !expected);
+    assert.deepEqual(app.writes, []);
+    app.change("availableOnly", undefined, true);
+    assert.equal(app.nodes["vehicle-list"].children.length, Number(expected), `${status}/${available}`);
+  }
 });
 
 test("model counts normalize only typography and vehicle numbers and preserve order within each priority", async () => {

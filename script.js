@@ -231,8 +231,13 @@ function isTrue(value) {
   return value === true || value === 1 || value === "true";
 }
 
+function isVehicleAvailable(vehicle) {
+  // 受付状況が終了・不明なら、available が true でも利用可能にしません。
+  return vehicle.status === "受付中" && isTrue(vehicle.available);
+}
+
 function matchesVehicle(vehicle, filters) {
-  return (!filters.availableOnly || isTrue(vehicle.available))
+  return (!filters.availableOnly || isVehicleAvailable(vehicle))
     && (!filters.relatedRegions || [vehicle.startRegion, vehicle.returnRegion].some(region => ["関東", "東北"].includes(region)))
     && (!filters.includesDayOff || [vehicle.includesSaturday, vehicle.includesSunday, vehicle.includesHoliday].some(isTrue))
     && (!filters.departure.length || filters.departure.includes(vehicle.startRegion))
@@ -410,7 +415,7 @@ function element(tag, className, text) {
 }
 
 function createCard(vehicle) {
-  const available = isTrue(vehicle.available);
+  const available = isVehicleAvailable(vehicle);
   const hidden = isHiddenVehicle(vehicle);
   const card = element("article", `vehicle-card${available ? "" : " unavailable"}${hidden ? " hidden-vehicle" : ""}`);
   const heading = element("div", "card-top");
