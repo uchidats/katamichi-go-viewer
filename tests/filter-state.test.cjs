@@ -50,7 +50,7 @@ class Element {
   reset() { this.querySelectorAll("input").forEach(input => { input.checked = false; }); }
 }
 
-function launch(storage = new Map([[storageKey, JSON.stringify(settings)]]), now = "2026-10-05T03:00:00Z") {
+function launch(storage = new Map([[storageKey, JSON.stringify(settings)]]), now = "2026-10-05T03:00:00Z", search = "") {
   const nodes = Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(match => [match[1], new Element()]));
   const form = nodes["filter-form"];
   for (const id of ["departure-options", "arrival-options", "rental-day-options", "excluded-model-options"]) form.append(nodes[id]);
@@ -63,6 +63,7 @@ function launch(storage = new Map([[storageKey, JSON.stringify(settings)]]), now
   const lifecycle = {};
   const writes = [];
   const removals = [];
+  const replacedUrls = [];
   let resolveRequest, rejectRequest;
   const context = {
     Date: class extends Date {
@@ -73,7 +74,11 @@ function launch(storage = new Map([[storageKey, JSON.stringify(settings)]]), now
       querySelector: selector => nodes[selector.slice(1)], getElementById: id => nodes[id],
       createElement: tag => new Element(tag), createTextNode: text => ({ textContent: text }),
     },
-    window: { addEventListener: (type, handler) => { lifecycle[type] = handler; } },
+    window: {
+      addEventListener: (type, handler) => { lifecycle[type] = handler; },
+      location: { search, pathname: "/katamichi-go-viewer/" },
+      history: { replaceState: (state, title, url) => { replacedUrls.push(url); } },
+    },
     localStorage: {
       getItem: key => storage.get(key) ?? null,
       setItem: (key, value) => { writes.push(key); storage.set(key, value); },
@@ -85,12 +90,12 @@ function launch(storage = new Map([[storageKey, JSON.stringify(settings)]]), now
       getAll(name) { return this.inputs.filter(input => input.name === name).map(input => input.value); }
     },
     fetch: () => new Promise((resolve, reject) => { resolveRequest = resolve; rejectRequest = reject; }),
-    URL, Intl, AbortController, setTimeout: () => 1, clearTimeout() {}, console: { error() {} },
+    URL, URLSearchParams, Intl, AbortController, setTimeout: () => 1, clearTimeout() {}, console: { error() {} },
   };
   vm.createContext(context);
   vm.runInContext(script, context);
   const app = {
-    nodes, storage, writes, removals,
+    nodes, storage, writes, removals, replacedUrls,
     inputs: () => [...form.querySelectorAll("input"), ...nodes["route-options"].querySelectorAll("input"),
       ...nodes["model-options"].querySelectorAll("input")],
     filters: () => JSON.parse(vm.runInContext("JSON.stringify(readFilters())", context)),
@@ -695,4 +700,63 @@ test("filter initialization leaves panel preference intact and history restores 
   await app.respond();
   assert.ok(app.inputs().every(input => !input.checked));
   assert.equal(app.storage.has(storageKey), false);
+});
+
+const tohokuLink = `?${new URLSearchParams({ departure: "東北", availableOnly: "1" })}`;
+const linkItems = [
+  { ...item, car: "東北発", startRegion: "東北" },
+  { ...item, car: "東北発・受付終了", startRegion: "東北", status: "受付終了", available: false },
+  { ...item, car: "関東発", startRegion: "関東" },
+];
+const shownCars = app => app.nodes["vehicle-list"].children.map(card => card.children[0].children[0].textContent);
+
+test("link filters replace saved filters on screen without touching storage", async () => {
+  const app = launch(undefined, undefined, tohokuLink);
+  const saved = app.storage.get(storageKey);
+  assert.equal(app.nodes["link-filter-note"].hidden, false);
+  await app.respond(linkItems);
+  assert.deepEqual(shownCars(app), ["東北発"]);
+  assert.deepEqual(app.filters(), {
+    availableOnly: true, relatedRegions: false, includesDayOff: false,
+    departure: ["東北"], arrival: [], rentalDay: [], excludedModel: [], route: [], model: [],
+  });
+  // ページ復帰・条件の変更・初期化・おすすめ条件のどれでも、保存済みの設定は変わらない。
+  app.show(true);
+  assert.deepEqual(shownCars(app), ["東北発"]);
+  app.change("departure", "関東", true);
+  assert.deepEqual(shownCars(app), ["東北発", "関東発"]);
+  app.show(true);
+  assert.deepEqual(shownCars(app), ["東北発", "関東発"]);
+  app.click("reset-filters");
+  assert.equal(shownCars(app).length, 3);
+  app.click("recommended");
+  app.click("empty-reset");
+  assert.equal(app.storage.get(storageKey), saved);
+  assert.deepEqual(app.writes, []);
+  assert.deepEqual(app.removals, []);
+});
+
+test("leaving link filters restores saved filters, cleans the URL and saves again", async () => {
+  const app = launch(undefined, undefined, tohokuLink);
+  await app.respond(linkItems);
+  app.click("link-filter-leave");
+  assert.equal(app.nodes["link-filter-note"].hidden, true);
+  assert.deepEqual(app.replacedUrls, ["/katamichi-go-viewer/"]);
+  assert.deepEqual(app.filters(), settings);
+  assert.deepEqual(shownCars(app), ["関東発"]);
+  assert.deepEqual(app.writes, []);
+  app.change("departure", "東北", true);
+  assert.deepEqual(app.writes, [storageKey]);
+  assert.deepEqual(JSON.parse(app.storage.get(storageKey)).departure, ["東北", "関東"]);
+});
+
+test("links without a known condition keep the normal saved filters", async () => {
+  for (const search of ["", "?utm_source=x", "?departure=%E7%81%AB%E6%98%9F&availableOnly=0", "?rentalDay=%E5%9C%9F&model=x"]) {
+    const app = launch(undefined, undefined, search);
+    await app.respond(linkItems);
+    assert.equal(app.nodes["link-filter-note"].hidden, true, search);
+    assert.deepEqual(app.filters(), settings, search);
+    app.change("availableOnly", undefined, false);
+    assert.deepEqual(app.writes, [storageKey], search);
+  }
 });

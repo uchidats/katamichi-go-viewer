@@ -20,8 +20,8 @@
   <meta name="theme-color" content="#1763c6">
   <meta name="description" content="片道GO!の掲載情報を地域・曜日・車種から探す非公式ビューア。">
   <title>片道GO! ビューア</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script src="./script.js?v=20261006-remaining-rental-days" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=20261226-link-filters">
+  <script src="./script.js?v=20261226-link-filters" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -34,6 +34,11 @@
       <p>地域や曜日で絞り込んで、あなたに合う一台を。</p>
       <p class="demo-note">片道GO!の掲載情報を表示する非公式ビューアです。最新の空き状況や詳しい利用条件は元サイトでご確認ください。</p>
     </section>
+
+    <div id="link-filter-note" class="link-filter-note" role="status" hidden>
+      <p>リンク元が指定した条件で表示しています。ここで変えた条件は保存されず、保存済みのフィルター設定もそのまま残ります。</p>
+      <button type="button" id="link-filter-leave" class="secondary-button">自分の設定に戻す</button>
+    </div>
 
     <section class="filter-panel" aria-labelledby="filter-title">
       <h2 id="filter-title"><button type="button" id="filter-toggle" class="filter-toggle" aria-expanded="true" aria-controls="filter-content">条件から探す <span class="filter-arrow" aria-hidden="true">▾</span></button></h2>

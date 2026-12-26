@@ -25,7 +25,10 @@ const form = document.querySelector("#filter-form");
 const FILTER_STORAGE_KEY = "katamichi-go-viewer.filters.v1";
 const booleanFilters = ["availableOnly", "relatedRegions", "includesDayOff"];
 const listFilters = ["departure", "arrival", "rentalDay", "excludedModel", "route", "model"];
-let savedFilters = loadFilterSettings();
+// 外部サイトのリンク（例：?departure=東北&availableOnly=1）で開いたときの一時的な条件。
+// null でない間は保存済みの設定を読み書きせず、このページ内だけで絞り込みます。
+let linkFilters = readLinkFilters();
+let savedFilters = linkFilters || loadFilterSettings();
 let restoringFilters = false;
 const FILTER_PANEL_STORAGE_KEY = "katamichi-go-viewer.filtersCollapsed.v1";
 let filtersCollapsed = false;
@@ -39,6 +42,32 @@ document.querySelector("#clear-hidden-vehicles").addEventListener("click", () =>
   saveHiddenVehicles("非表示設定をすべて解除しました。");
   render();
 });
+
+// URLで受け取るのは、画面に選択肢がある値だけです。未知の名前や値は無視します。
+function readLinkFilters() {
+  const params = new URLSearchParams(window.location?.search || "");
+  const filters = {};
+  for (const name of booleanFilters) if (["1", "true"].includes(params.get(name))) filters[name] = true;
+  for (const name of ["departure", "arrival"]) {
+    const values = regions.filter(region => params.getAll(name).includes(region));
+    if (values.length) filters[name] = values;
+  }
+  return Object.keys(filters).length ? filters : null;
+}
+
+function renderLinkFilterNote() {
+  document.querySelector("#link-filter-note").hidden = !linkFilters;
+}
+
+// 以後の再読み込みでもリンクの条件に戻らないよう、URLからも条件を外します。
+function leaveLinkFilters() {
+  linkFilters = null;
+  window.history?.replaceState(null, "", window.location.pathname);
+  savedFilters = loadFilterSettings();
+  restoreFilterSettings();
+  renderLinkFilterNote();
+  render();
+}
 
 function loadHiddenVehicles(fallback = []) {
   try {
@@ -172,6 +201,7 @@ function saveFilterSettings() {
     filters[name].push(...(savedFilters[name] || []).filter(value => !visibleValues.has(value)));
   }
   savedFilters = filters;
+  if (linkFilters) return;
   try {
     localStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(filters));
   } catch {
@@ -590,7 +620,7 @@ function resetFilters() {
   savedFilters = {};
   restoreFilterSettings();
   try {
-    localStorage.removeItem(FILTER_STORAGE_KEY);
+    if (!linkFilters) localStorage.removeItem(FILTER_STORAGE_KEY);
   } catch {
     // 保存領域にアクセスできない場合も画面の初期化は実行します。
   }
@@ -641,13 +671,15 @@ document.querySelector("#recommended").addEventListener("click", () => {
   saveFilterSettings();
   render();
 });
+document.querySelector("#link-filter-leave").addEventListener("click", leaveLinkFilters);
+renderLinkFilterNote();
 document.querySelector("#retry-load").addEventListener("click", loadVehicles);
 // pull-to-refresh、F5、履歴キャッシュからの復帰でブラウザがフォーム状態を
 // 再適用した後に復元します。APIの完了順序に関係なく、保存値を上書きしません。
 window.addEventListener("pageshow", () => {
   hiddenVehicles = loadHiddenVehicles(hiddenVehicles);
   restoreFilterPanelState();
-  savedFilters = loadFilterSettings(savedFilters);
+  if (!linkFilters) savedFilters = loadFilterSettings(savedFilters);
   restoreFilterSettings();
   render();
 });
